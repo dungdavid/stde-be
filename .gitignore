@@ -1,0 +1,31 @@
+# compiled output
+/dist
+/node_modules
+
+# env files - never commit real secrets
+.env
+.env.*
+!.env.example
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+
+# IDE
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Vercel
+.vercel
+
+# Prisma
+prisma/*.db
+
+# misc
+*.tsbuildinfo
+coverage

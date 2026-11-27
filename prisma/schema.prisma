@@ -1,0 +1,590 @@
+// Prisma schema for the English Flashcard Learning Platform.
+// See docs/DATABASE.md and docs/ERD.md for relationship rationale.
+
+generator client {
+  provider      = "prisma-client-js"
+  // "native" covers local dev; rhel-openssl-3.0.x covers Vercel's
+  // serverless Node.js runtime, which may differ from the build machine.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum PublicationStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LearningStatus {
+  NEW
+  LEARNING
+  MASTERED
+}
+
+enum ReviewResult {
+  CORRECT
+  INCORRECT
+}
+
+enum AssignmentSubmissionStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum QuizQuestionType {
+  MULTIPLE_CHOICE
+  LISTENING
+  IMAGE_TO_WORD
+  WORD_TO_MEANING
+  SPELLING
+}
+
+enum QuizAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+}
+
+enum XpReason {
+  ASSIGNMENT_COMPLETION
+  QUIZ_COMPLETION
+  REVIEW_SESSION
+  STREAK_BONUS
+  ACHIEVEMENT_UNLOCK
+}
+
+enum NotificationType {
+  ASSIGNMENT_CREATED
+  ASSIGNMENT_DUE_SOON
+  ACHIEVEMENT_UNLOCKED
+  CLASSROOM_JOIN
+  GENERAL
+}
+
+// ---------------------------------------------------------------------------
+// Authentication & Users
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt    DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  profile              UserProfile?
+  refreshTokens        RefreshToken[]
+  ownedVocabularySets  VocabularySet[]          @relation("VocabularySetOwner")
+  createdCards         VocabularyCard[]         @relation("VocabularyCardCreator")
+  learningProgress     LearningProgress[]
+  reviewLogs           ReviewLog[]
+  learningSessions     LearningSession[]
+  teachingClassrooms   Classroom[]              @relation("ClassroomTeacher")
+  classroomMemberships ClassroomMember[]
+  assignmentsCreated   Assignment[]             @relation("AssignmentTeacher")
+  assignmentSubmissions AssignmentSubmission[]
+  quizzesCreated       Quiz[]                   @relation("QuizCreator")
+  quizAttempts         QuizAttempt[]
+  gamificationProfile  UserGamificationProfile?
+  xpTransactions       XpTransaction[]
+  achievements         UserAchievement[]
+  notifications        Notification[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model UserProfile {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @unique @map("user_id") @db.Uuid
+  fullName    String    @map("full_name")
+  avatarUrl   String?   @map("avatar_url")
+  dateOfBirth DateTime? @map("date_of_birth") @db.Date
+  gradeLevel  Int?      @map("grade_level")
+  school      String?
+  bio         String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// Opaque refresh token records support rotation and revocation.
+// Only a hash of the token is stored, never the raw token value.
+model RefreshToken {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash")
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedById  String?   @map("replaced_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Learning Content
+// ---------------------------------------------------------------------------
+
+model Grade {
+  id        String   @id @default(uuid()) @db.Uuid
+  level     Int      @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  vocabularySets VocabularySet[]
+
+  @@map("grades")
+}
+
+model Topic {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  vocabularySets VocabularySet[]
+
+  @@map("topics")
+}
+
+model VocabularySet {
+  id          String            @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  gradeId     String?           @map("grade_id") @db.Uuid
+  topicId     String?           @map("topic_id") @db.Uuid
+  ownerId     String            @map("owner_id") @db.Uuid
+  visibility  Visibility        @default(PRIVATE)
+  status      PublicationStatus @default(DRAFT)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime?         @map("deleted_at") @db.Timestamptz(3)
+
+  grade       Grade?              @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  topic       Topic?              @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  owner       User                @relation("VocabularySetOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  setCards    VocabularySetCard[]
+  assignments Assignment[]
+  quizzes     Quiz[]
+
+  @@index([ownerId])
+  @@index([gradeId])
+  @@index([topicId])
+  @@index([visibility, status])
+  @@map("vocabulary_sets")
+}
+
+model VocabularyCard {
+  id           String    @id @default(uuid()) @db.Uuid
+  word         String
+  phonetic     String?
+  meaningVi    String    @map("meaning_vi")
+  definitionEn String?   @map("definition_en")
+  exampleEn    String?   @map("example_en")
+  exampleVi    String?   @map("example_vi")
+  imageUrl     String?   @map("image_url")
+  audioUrl     String?   @map("audio_url")
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  createdBy        User?               @relation("VocabularyCardCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  setCards         VocabularySetCard[]
+  learningProgress LearningProgress[]
+  reviewLogs       ReviewLog[]
+  quizQuestions    QuizQuestion[]
+
+  @@index([word])
+  @@map("vocabulary_cards")
+}
+
+// A vocabulary card may belong to many sets; order is per-set.
+model VocabularySetCard {
+  id              String   @id @default(uuid()) @db.Uuid
+  vocabularySetId String   @map("vocabulary_set_id") @db.Uuid
+  vocabularyCardId String  @map("vocabulary_card_id") @db.Uuid
+  order           Int      @default(0)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  vocabularySet  VocabularySet  @relation(fields: [vocabularySetId], references: [id], onDelete: Cascade)
+  vocabularyCard VocabularyCard @relation(fields: [vocabularyCardId], references: [id], onDelete: Restrict)
+
+  @@unique([vocabularySetId, vocabularyCardId])
+  @@index([vocabularyCardId])
+  @@map("vocabulary_set_cards")
+}
+
+// ---------------------------------------------------------------------------
+// Learning (per-student progress, never stored on VocabularyCard itself)
+// ---------------------------------------------------------------------------
+
+model LearningProgress {
+  id               String         @id @default(uuid()) @db.Uuid
+  userId           String         @map("user_id") @db.Uuid
+  vocabularyCardId String         @map("vocabulary_card_id") @db.Uuid
+  status           LearningStatus @default(NEW)
+  correctCount     Int            @default(0) @map("correct_count")
+  incorrectCount   Int            @default(0) @map("incorrect_count")
+  easeFactor       Float          @default(2.5) @map("ease_factor")
+  intervalDays     Float          @default(0) @map("interval_days")
+  nextReviewAt     DateTime?      @map("next_review_at") @db.Timestamptz(3)
+  lastReviewedAt   DateTime?      @map("last_reviewed_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vocabularyCard VocabularyCard   @relation(fields: [vocabularyCardId], references: [id], onDelete: Restrict)
+  reviewLogs     ReviewLog[]
+
+  @@unique([userId, vocabularyCardId])
+  @@index([userId, nextReviewAt])
+  @@map("learning_progress")
+}
+
+// Historical, append-only record of every review attempt.
+model ReviewLog {
+  id                 String       @id @default(uuid()) @db.Uuid
+  userId             String       @map("user_id") @db.Uuid
+  vocabularyCardId   String       @map("vocabulary_card_id") @db.Uuid
+  learningProgressId String       @map("learning_progress_id") @db.Uuid
+  learningSessionId  String?      @map("learning_session_id") @db.Uuid
+  result             ReviewResult
+  easeFactorBefore   Float        @map("ease_factor_before")
+  easeFactorAfter    Float        @map("ease_factor_after")
+  intervalBefore     Float        @map("interval_before")
+  intervalAfter      Float        @map("interval_after")
+  idempotencyKey     String?      @unique @map("idempotency_key")
+  reviewedAt         DateTime     @default(now()) @map("reviewed_at") @db.Timestamptz(3)
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vocabularyCard   VocabularyCard   @relation(fields: [vocabularyCardId], references: [id], onDelete: Restrict)
+  learningProgress LearningProgress @relation(fields: [learningProgressId], references: [id], onDelete: Cascade)
+  learningSession  LearningSession? @relation(fields: [learningSessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, reviewedAt])
+  @@index([vocabularyCardId])
+  @@map("review_logs")
+}
+
+// A learning session groups reviews together; optionally tied to an
+// assignment to distinguish self-learning from teacher-assigned learning.
+model LearningSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  assignmentId  String?   @map("assignment_id") @db.Uuid
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz(3)
+  cardsReviewed Int       @default(0) @map("cards_reviewed")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignment Assignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  reviewLogs ReviewLog[]
+
+  @@index([userId])
+  @@index([assignmentId])
+  @@map("learning_sessions")
+}
+
+// ---------------------------------------------------------------------------
+// Classrooms
+// ---------------------------------------------------------------------------
+
+model Classroom {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  teacherId   String   @map("teacher_id") @db.Uuid
+  inviteCode  String   @unique @map("invite_code")
+  isArchived  Boolean  @default(false) @map("is_archived")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  teacher     User              @relation("ClassroomTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  members     ClassroomMember[]
+  assignments Assignment[]
+
+  @@index([teacherId])
+  @@map("classrooms")
+}
+
+model ClassroomMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  classroomId String    @map("classroom_id") @db.Uuid
+  studentId   String    @map("student_id") @db.Uuid
+  isActive    Boolean   @default(true) @map("is_active")
+  joinedAt    DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+  removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  student   User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([classroomId, studentId])
+  @@index([studentId])
+  @@map("classroom_members")
+}
+
+// ---------------------------------------------------------------------------
+// Assignments
+// ---------------------------------------------------------------------------
+
+model Assignment {
+  id              String    @id @default(uuid()) @db.Uuid
+  classroomId     String    @map("classroom_id") @db.Uuid
+  vocabularySetId String    @map("vocabulary_set_id") @db.Uuid
+  teacherId       String    @map("teacher_id") @db.Uuid
+  title           String
+  startAt         DateTime? @map("start_at") @db.Timestamptz(3)
+  dueAt           DateTime? @map("due_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  classroom     Classroom               @relation(fields: [classroomId], references: [id], onDelete: Restrict)
+  vocabularySet VocabularySet           @relation(fields: [vocabularySetId], references: [id], onDelete: Restrict)
+  teacher       User                    @relation("AssignmentTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  submissions   AssignmentSubmission[]
+  learningSessions LearningSession[]
+  quizzes       Quiz[]
+
+  @@index([classroomId])
+  @@index([vocabularySetId])
+  @@index([dueAt])
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id           String                     @id @default(uuid()) @db.Uuid
+  assignmentId String                     @map("assignment_id") @db.Uuid
+  studentId    String                     @map("student_id") @db.Uuid
+  status       AssignmentSubmissionStatus @default(NOT_STARTED)
+  startedAt    DateTime?                  @map("started_at") @db.Timestamptz(3)
+  completedAt  DateTime?                  @map("completed_at") @db.Timestamptz(3)
+  score        Float?
+  xpAwarded    Boolean                    @default(false) @map("xp_awarded")
+  createdAt    DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  assignment Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  student    User          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  quizAttempts QuizAttempt[]
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId, status])
+  @@map("assignment_submissions")
+}
+
+// ---------------------------------------------------------------------------
+// Quizzes
+// ---------------------------------------------------------------------------
+
+model Quiz {
+  id              String   @id @default(uuid()) @db.Uuid
+  title           String
+  vocabularySetId String   @map("vocabulary_set_id") @db.Uuid
+  assignmentId    String?  @map("assignment_id") @db.Uuid
+  createdById     String   @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  vocabularySet VocabularySet @relation(fields: [vocabularySetId], references: [id], onDelete: Restrict)
+  assignment    Assignment?   @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  createdBy     User          @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  questions     QuizQuestion[]
+  attempts      QuizAttempt[]
+
+  @@index([vocabularySetId])
+  @@index([assignmentId])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id               String           @id @default(uuid()) @db.Uuid
+  quizId           String           @map("quiz_id") @db.Uuid
+  vocabularyCardId String           @map("vocabulary_card_id") @db.Uuid
+  type             QuizQuestionType
+  prompt           String?
+  order            Int              @default(0)
+
+  quiz           Quiz           @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  vocabularyCard VocabularyCard @relation(fields: [vocabularyCardId], references: [id], onDelete: Restrict)
+  options        QuizOption[]
+  answers        QuizAnswer[]
+
+  @@index([quizId])
+  @@map("quiz_questions")
+}
+
+model QuizOption {
+  id             String  @id @default(uuid()) @db.Uuid
+  quizQuestionId String  @map("quiz_question_id") @db.Uuid
+  text           String
+  isCorrect      Boolean @default(false) @map("is_correct")
+  order          Int     @default(0)
+
+  question     QuizQuestion @relation(fields: [quizQuestionId], references: [id], onDelete: Cascade)
+  chosenAnswers QuizAnswer[]
+
+  @@index([quizQuestionId])
+  @@map("quiz_options")
+}
+
+model QuizAttempt {
+  id                      String            @id @default(uuid()) @db.Uuid
+  quizId                  String            @map("quiz_id") @db.Uuid
+  studentId               String            @map("student_id") @db.Uuid
+  assignmentSubmissionId  String?           @map("assignment_submission_id") @db.Uuid
+  status                  QuizAttemptStatus @default(IN_PROGRESS)
+  startedAt               DateTime          @default(now()) @map("started_at") @db.Timestamptz(3)
+  submittedAt             DateTime?         @map("submitted_at") @db.Timestamptz(3)
+  totalQuestions          Int               @map("total_questions")
+  correctAnswers          Int               @default(0) @map("correct_answers")
+  score                   Float?
+
+  quiz                 Quiz                  @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  student              User                  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  assignmentSubmission AssignmentSubmission? @relation(fields: [assignmentSubmissionId], references: [id], onDelete: SetNull)
+  answers              QuizAnswer[]
+
+  @@index([quizId])
+  @@index([studentId])
+  @@map("quiz_attempts")
+}
+
+model QuizAnswer {
+  id              String   @id @default(uuid()) @db.Uuid
+  quizAttemptId   String   @map("quiz_attempt_id") @db.Uuid
+  quizQuestionId  String   @map("quiz_question_id") @db.Uuid
+  selectedOptionId String? @map("selected_option_id") @db.Uuid
+  textAnswer      String?  @map("text_answer")
+  isCorrect       Boolean  @default(false) @map("is_correct")
+  answeredAt      DateTime @default(now()) @map("answered_at") @db.Timestamptz(3)
+
+  attempt        QuizAttempt  @relation(fields: [quizAttemptId], references: [id], onDelete: Cascade)
+  question       QuizQuestion @relation(fields: [quizQuestionId], references: [id], onDelete: Restrict)
+  selectedOption QuizOption?  @relation(fields: [selectedOptionId], references: [id], onDelete: SetNull)
+
+  @@unique([quizAttemptId, quizQuestionId])
+  @@map("quiz_answers")
+}
+
+// ---------------------------------------------------------------------------
+// Gamification
+// ---------------------------------------------------------------------------
+
+model UserGamificationProfile {
+  userId         String    @id @map("user_id") @db.Uuid
+  totalXp        Int       @default(0) @map("total_xp")
+  level          Int       @default(1)
+  currentStreak  Int       @default(0) @map("current_streak")
+  longestStreak  Int       @default(0) @map("longest_streak")
+  lastActivityOn DateTime? @map("last_activity_on") @db.Date
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_gamification_profiles")
+}
+
+// Append-only ledger of XP awards. The unique key on (reason, sourceType,
+// sourceId) prevents the same completion event from awarding XP twice.
+model XpTransaction {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  amount     Int
+  reason     XpReason
+  sourceType String   @map("source_type")
+  sourceId   String   @map("source_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([reason, sourceType, sourceId])
+  @@index([userId])
+  @@map("xp_transactions")
+}
+
+model Achievement {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  description String?
+  iconUrl     String?  @map("icon_url")
+  xpReward    Int      @default(0) @map("xp_reward")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  unlockedBy UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  achievementId String   @map("achievement_id") @db.Uuid
+  unlockedAt    DateTime @default(now()) @map("unlocked_at") @db.Timestamptz(3)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String
+  body      String?
+  isRead    Boolean          @default(false) @map("is_read")
+  metadata  Json?
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}

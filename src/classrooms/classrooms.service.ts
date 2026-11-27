@@ -154,7 +154,10 @@ export class ClassroomsService {
         skip: query.skip,
         take: query.limit,
         orderBy: { joinedAt: 'asc' },
-        include: { student: { include: { profile: true } } },
+        include: {
+          // select (not include) on the nested relation to keep passwordHash out.
+          student: { select: { id: true, email: true, role: true, profile: true } },
+        },
       }),
       this.prisma.classroomMember.count({ where }),
     ]);

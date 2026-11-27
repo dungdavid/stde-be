@@ -10,15 +10,22 @@ import { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { GamificationService } from '../gamification/gamification.service';
 import { QUIZ_BASE_XP, QUIZ_SCORE_BONUS_XP } from '../gamification/gamification.constants';
 import { SubmitAnswerDto } from './dto/submit-answer.dto';
+import { QuizzesService } from './quizzes.service';
 
 @Injectable()
 export class QuizAttemptsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gamificationService: GamificationService,
+    private readonly quizzesService: QuizzesService,
   ) {}
 
   async startAttempt(quizId: string, student: AuthenticatedUser) {
+    // Enforces the same visibility/membership rules as viewing the quiz --
+    // without this, any authenticated student could start an attempt on
+    // any quiz by id, including private or unrelated-classroom ones.
+    await this.quizzesService.assertCanView(quizId, student);
+
     const quiz = await this.prisma.quiz.findUnique({
       where: { id: quizId },
       include: { questions: true },

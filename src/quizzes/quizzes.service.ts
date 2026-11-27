@@ -78,7 +78,8 @@ export class QuizzesService {
     });
   }
 
-  private async assertCanView(quizId: string, currentUser: AuthenticatedUser) {
+  /** Also used by QuizAttemptsService to gate starting an attempt. */
+  async assertCanView(quizId: string, currentUser: AuthenticatedUser) {
     const quiz = await this.prisma.quiz.findUnique({
       where: { id: quizId },
       include: { vocabularySet: true, assignment: true },

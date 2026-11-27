@@ -183,7 +183,10 @@ export class AssignmentsService {
         skip: query.skip,
         take: query.limit,
         orderBy: { createdAt: 'asc' },
-        include: { student: { include: { profile: true } } },
+        include: {
+          // select (not include) on the nested relation to keep passwordHash out.
+          student: { select: { id: true, email: true, role: true, profile: true } },
+        },
       }),
       this.prisma.assignmentSubmission.count({ where }),
     ]);

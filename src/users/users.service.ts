@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service';
 import { PaginatedResponseDto } from '../common/dto/paginated-response.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
+import { toUserResponseDto } from './users.mapper';
 
 @Injectable()
 export class UsersService {
@@ -18,12 +19,18 @@ export class UsersService {
       }),
       this.prisma.user.count(),
     ]);
-    return new PaginatedResponseDto(items, total, query.page, query.limit);
+    // Never return the raw Prisma row here -- it includes passwordHash.
+    return new PaginatedResponseDto(items.map(toUserResponseDto), total, query.page, query.limit);
   }
 
   async updateStatus(userId: string, dto: UpdateUserStatusDto) {
     await this.findByIdOrThrow(userId);
-    return this.prisma.user.update({ where: { id: userId }, data: { status: dto.status } });
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { status: dto.status },
+      include: { profile: true },
+    });
+    return toUserResponseDto(updated);
   }
 
   async findByIdOrThrow(userId: string) {

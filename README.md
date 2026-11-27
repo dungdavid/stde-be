@@ -63,6 +63,7 @@ API is served under `/api/v1`. Swagger UI is at `/api/docs`.
 - [docs/DATABASE.md](docs/DATABASE.md) — schema, relationships, delete-behavior rules
 - [docs/ERD.md](docs/ERD.md) — entity-relationship diagram
 - [docs/API.md](docs/API.md) — endpoint reference
+- [docs/API_EXAMPLES.md](docs/API_EXAMPLES.md) — request/response JSON examples for every endpoint (for front-end integration)
 - [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) — auth & authorization model
 - [docs/SECURITY.md](docs/SECURITY.md) — security measures & known limitations
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Vercel deployment guide

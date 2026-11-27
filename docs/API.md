@@ -1,6 +1,8 @@
 # API Reference
 
-Base URL: `/api/v1`. Interactive Swagger UI: `/api/docs`.
+Base URL: `/api/v1`. Interactive Swagger UI: `/api/docs`. For a full
+request/response JSON example per endpoint (captured against the seeded
+demo data), see [API_EXAMPLES.md](API_EXAMPLES.md).
 
 All responses are wrapped as `{ "success": true, "data": ... }` on success,
 or `{ "success": false, "statusCode", "path", "timestamp", "message" }` on
